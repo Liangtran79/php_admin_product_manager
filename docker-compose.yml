@@ -1,0 +1,103 @@
+services:
+  php-app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: php_admin_product_app
+    ports:
+      - "8090:80"
+    volumes:
+      - ./app:/var/www/html
+      - ./reports:/var/www/reports
+    env_file:
+      - .env
+    depends_on:
+      - mysql
+      - rabbitmq
+    networks:
+      - admin_product_network
+
+  mysql:
+    image: mysql:8.0
+    container_name: php_admin_product_mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "3308:3306"
+    volumes:
+      - mysql_admin_product_data:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - admin_product_network
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: php_admin_product_phpmyadmin
+    restart: always
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+    ports:
+      - "8091:80"
+    depends_on:
+      - mysql
+    networks:
+      - admin_product_network
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: php_admin_product_rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-report_worker}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-12345678}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - admin_product_network
+
+  ollama:
+    image: ollama/ollama
+    container_name: php_admin_product_ollama
+    restart: always
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - admin_product_network
+
+  report-worker:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: php_admin_product_report_worker
+    restart: always
+    command: php /var/www/html/bin/report_worker.php
+    volumes:
+      - ./app:/var/www/html
+      - ./reports:/var/www/reports
+    env_file:
+      - .env
+    depends_on:
+      - mysql
+      - rabbitmq
+    networks:
+      - admin_product_network
+
+volumes:
+  mysql_admin_product_data:
+  rabbitmq_data:
+  ollama_data:
+
+networks:
+  admin_product_network:
+    driver: bridge

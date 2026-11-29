@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Báo cáo: ton_kho_theo_kho</title><style>body { font-family: "DejaVu Sans", sans-serif; font-size: 11pt; color: #1f2937; margin: 20px; line-height: 1.5; }h1 { color: #1e40af; border-bottom: 2px solid #3b82f6; padding-bottom: 8px; }h2 { color: #1e3a8a; margin-top: 24px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }table { width: 100%; border-collapse: collapse; margin: 16px 0; }th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; font-size: 10pt; }th { background-color: #f1f5f9; font-weight: bold; }tr:nth-child(even) { background-color: #f8fafc; }pre, code { background: #f1f5f9; padding: 4px 6px; font-size: 9pt; border-radius: 4px; font-family: monospace; }pre { padding: 10px; overflow-x: auto; white-space: pre-wrap; }.footer { margin-top: 30px; font-size: 9pt; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }</style></head><body># Báo cáo tồn kho theo kho<br />
+<br />
+Ngày tạo: 23/11/2026 19:06:21<br />
+<br />
+## Tóm tắt tồn hiện tại<br />
+<br />
+&gt; [!WARNING]<br />
+&gt; Không thể truy vấn phần này: Lỗi thực thi SQL chỉ đọc: SQLSTATE[42S22]: Column not found: 1054 Unknown column &amp;#039;w.status&amp;#039; in &amp;#039;where clause&amp;#039;<br />
+<br />
+## Ghi chú<br />
+<br />
+- Số lượng là số đơn vị cơ sở; không cộng gộp các đơn vị khác nhau.<br />
+- Đây là báo cáo số lượng, chưa định giá tồn kho theo FIFO hoặc bình quân.<br />
+<div class="footer">Báo cáo kho tự động · Hệ thống Quản trị Kho PHP Admin</div></body></html>
