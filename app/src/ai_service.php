@@ -124,6 +124,7 @@ function ai_ollama_json(string $prompt, string $systemPrompt): array {
         'stream' => false,
         'options' => [
             'temperature' => 0.1,
+            'num_predict' => 1024,
         ]
     ];
     
