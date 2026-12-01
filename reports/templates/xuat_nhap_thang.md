@@ -1,10 +1,20 @@
-# Báo cáo nhập xuất trong tháng hiện tại
+# Báo cáo nhập xuất theo kỳ
 
 Ngày tạo: {{generated_at}}
 
-## Tổng hợp nhập xuất theo ngày và loại phiếu
+{{filters_summary}}
 
-<!-- ai-query: Tổng hợp số phiếu và tổng số lượng nhập/xuất đã ghi sổ theo ngày trong tháng hiện tại, nhóm theo ngày và document_type; dùng inventory_documents và inventory_lines. Không cộng tiền thành giá trị tồn. -->
+## Chi tiết theo ngày, loại phiếu và đơn vị
+
+<!-- ai-query: Tổng hợp số phiếu và tổng số lượng nhập/xuất đã ghi sổ theo ngày trong khoảng đã chọn, nhóm theo ngày, loại phiếu và đơn vị. Không cộng các đơn vị khác nhau hoặc cộng tiền thành giá trị tồn. -->
+
+## So sánh với kỳ liền trước
+
+<!-- report-comparison -->
+
+## Biểu đồ tổng lượng theo loại phiếu
+
+<!-- report-chart -->
 
 ## Cách đọc
 

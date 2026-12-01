@@ -7,15 +7,21 @@ $statusLabels = [
 ];
 
 $friendlyColumns = [
+    'id' => 'ID',
+    'name' => 'Tên',
+    'code' => 'Mã',
     'warehouse_name' => 'Kho hàng',
     'warehouse_code' => 'Mã kho',
     'unit_name' => 'Đơn vị tính',
     'unit_code' => 'Mã ĐVT',
+    'product_id' => 'Mã ID SP',
     'product_name' => 'Tên sản phẩm',
     'product_code' => 'Mã sản phẩm',
     'sku' => 'Mã SKU',
+    'description' => 'Mô tả',
     'current_stock' => 'Số lượng tồn',
     'stock_quantity' => 'Số lượng tồn',
+    'stock' => 'Số lượng tồn',
     'total_stock' => 'Tổng tồn kho',
     'quantity' => 'Số lượng',
     'min_stock' => 'Tồn tối thiểu',
@@ -24,15 +30,21 @@ $friendlyColumns = [
     'location_code' => 'Mã vị trí',
     'lot_code' => 'Số lô',
     'expires_on' => 'Hạn sử dụng',
+    'document_id' => 'ID Chứng từ',
     'document_number' => 'Số chứng từ',
     'number' => 'Số chứng từ',
     'document_type' => 'Loại phiếu',
     'document_date' => 'Ngày lập',
+    'total_receipts' => 'Tổng nhập',
+    'total_issues' => 'Tổng xuất',
+    'total_documents' => 'Số dòng / chứng từ',
     'partner_name' => 'Đối tác / Khách hàng',
     'unit_price' => 'Đơn giá (VNĐ)',
     'total_amount' => 'Thành tiền (VNĐ)',
     'amount' => 'Mức giá',
     'price_type' => 'Loại giá',
+    'valid_from' => 'Hiệu lực từ',
+    'valid_to' => 'Hiệu lực đến',
     'status' => 'Trạng thái',
     'created_at' => 'Ngày tạo',
     'posted_at' => 'Ngày ghi sổ',
@@ -79,6 +91,7 @@ if (!function_exists('render_friendly_col')) {
 
         <div class="actions">
             <button type="submit" class="btn primary"><i class="fa-solid fa-paper-plane" style="margin-right: 6px;"></i>Gửi câu hỏi tới AI (RabbitMQ Queue)</button>
+            <button type="button" id="enableNotifyBtn" class="btn secondary"><i class="fa-solid fa-bell" style="margin-right: 6px;"></i>Bật thông báo trình duyệt</button>
         </div>
     </form>
 </div>
@@ -141,12 +154,18 @@ if (!function_exists('render_friendly_col')) {
                                 }
                             } else if (data.status === 'succeeded' || data.status === 'failed') {
                                 clearInterval(interval);
+                                if ('Notification' in window && Notification.permission === 'granted') {
+                                    new Notification(
+                                        data.status === 'succeeded' ? 'AI đã xử lý xong câu hỏi' : 'Tác vụ AI thất bại',
+                                        { body: data.status === 'succeeded' ? 'Kết quả truy vấn kho đã sẵn sàng.' : (data.error_message || 'Vui lòng kiểm tra chi tiết trên trang.') }
+                                    );
+                                }
                                 window.location.reload();
                             }
                         } catch (e) {
                             console.error('Polling error:', e);
                         }
-                    }, 2500);
+                    }, 1000);
                 })();
             </script>
         <?php elseif ($st === 'failed'): ?>
@@ -161,7 +180,15 @@ if (!function_exists('render_friendly_col')) {
             $explanation = $res['explanation'] ?? '';
             $columns = $res['columns'] ?? [];
             $rows = $res['rows'] ?? [];
-            $count = (int)($res['count'] ?? count($rows));
+            $totalRows = count($rows);
+            $count = (int)($res['count'] ?? $totalRows);
+
+            $perPage = (int)($_GET['per_page'] ?? 20);
+            if (!in_array($perPage, [10, 20, 50, 100], true)) {
+                $perPage = 20;
+            }
+            $resultMeta = pagination_meta($totalRows, max(1, (int)($_GET['page'] ?? 1)), $perPage);
+            $displayRows = array_slice($rows, $resultMeta['offset'], $resultMeta['per_page']);
             ?>
 
             <?php if (!empty($explanation)): ?>
@@ -175,20 +202,25 @@ if (!function_exists('render_friendly_col')) {
             <?php endif; ?>
 
             <div style="margin-top: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
                     <h4 style="margin: 0; color: #0f172a; display: flex; align-items: center; gap: 6px;">
                         <i class="fa-solid fa-table-list" style="color: #64748b;"></i>
-                        Bảng số liệu chi tiết (<?= $count ?> dòng dữ liệu)
+                        Bảng số liệu chi tiết (<?= $count ?> dòng · Hiển thị <?= count($displayRows) ?> dòng/trang)
                     </h4>
-                    <small style="color: #64748b;">Tối đa 200 dòng theo quy chuẩn an toàn</small>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <small style="color: #64748b;">Số dòng/trang:</small>
+                        <?php foreach ([10, 20, 50, 100] as $opt): ?>
+                            <a class="btn small <?= $perPage === $opt ? 'primary' : 'secondary' ?>" href="/ai?<?= e(http_build_query(['job_id' => $currentJob['id'], 'page' => 1, 'per_page' => $opt])) ?>"><?= $opt ?></a>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
 
-                <?php if (empty($rows)): ?>
-                    <div class="hint">Không tìm thấy dòng dữ liệu nào phù hợp với yêu cầu trên.</div>
+                <?php if (!empty($res['not_found']) || empty($displayRows)): ?>
+                    <div class="hint">Không có trong dữ liệu truy vấn hoặc không tìm thấy dòng dữ liệu nào phù hợp với yêu cầu trên.</div>
                 <?php else: ?>
-                    <div class="table-scroll" style="border: 1px solid #e2e8f0; border-radius: 10px; background: white;">
+                    <div class="table-scroll" style="max-height: 480px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 10px; background: white;">
                         <table class="table" style="margin: 0;">
-                            <thead>
+                            <thead style="position: sticky; top: 0; z-index: 1; background: #f8fafc;">
                                 <tr style="background: #f8fafc;">
                                     <?php foreach ($columns as $col): ?>
                                         <th style="font-weight: 700; color: #334155; font-size: 13px;"><?= e(render_friendly_col($col, $friendlyColumns)) ?></th>
@@ -196,16 +228,19 @@ if (!function_exists('render_friendly_col')) {
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php foreach ($rows as $row): ?>
+                                <?php foreach ($displayRows as $row): ?>
                                     <tr>
                                         <?php foreach ($columns as $col): ?>
-                                            <td><?= e($row[$col] ?? '') ?></td>
+                                            <td><?= e(isset($row[$col]) ? (string)$row[$col] : '') ?></td>
                                         <?php endforeach; ?>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
                         </table>
                     </div>
+                    <?php if ($resultMeta['pages'] > 1): ?>
+                        <?= pagination_links($resultMeta, '/ai', ['job_id' => $currentJob['id']]) ?>
+                    <?php endif; ?>
                 <?php endif; ?>
             </div>
 
@@ -279,4 +314,27 @@ document.querySelectorAll('.suggestion-btn').forEach(btn => {
         }
     });
 });
+
+const notifyBtn = document.getElementById('enableNotifyBtn');
+if (notifyBtn) {
+    function syncNotifyBtn() {
+        if (!('Notification' in window)) {
+            notifyBtn.disabled = true;
+            notifyBtn.innerHTML = '<i class="fa-solid fa-bell-slash" style="margin-right: 6px;"></i>Trình duyệt không hỗ trợ';
+            return;
+        }
+        if (Notification.permission === 'granted') {
+            notifyBtn.innerHTML = '<i class="fa-solid fa-bell" style="color: #16a34a; margin-right: 6px;"></i>Đã bật thông báo';
+        } else if (Notification.permission === 'denied') {
+            notifyBtn.innerHTML = '<i class="fa-solid fa-bell-slash" style="color: #dc2626; margin-right: 6px;"></i>Thông báo bị chặn';
+        }
+    }
+    syncNotifyBtn();
+    notifyBtn.addEventListener('click', async () => {
+        if ('Notification' in window) {
+            await Notification.requestPermission();
+            syncNotifyBtn();
+        }
+    });
+}
 </script>

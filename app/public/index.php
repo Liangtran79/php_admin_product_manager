@@ -8,6 +8,7 @@ require_once __DIR__ . '/../src/price_repository.php';
 require_once __DIR__ . '/../src/warehouse_repository.php';
 require_once __DIR__ . '/../src/inventory_repository.php';
 require_once __DIR__ . '/../src/ai_service.php';
+require_once __DIR__ . '/../src/report_service.php';
 
 $path = rtrim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/') ?: '/';
 function view(string $view, array $data = []): void {
@@ -223,11 +224,17 @@ try {
                 'errors' => $errors,
             ]); break;
         case '/ai/status':
-            require_permission('ai.ask');
+            require_admin();
             header('Content-Type: application/json; charset=utf-8');
             $id = trim($_GET['id'] ?? '');
-            $job = $id !== '' ? ai_job_find($id, $actorId) : null;
-            if (!$job) {
+            $job = $id !== '' ? ai_job_find($id) : null;
+            $canView = false;
+            if ($job && $job['job_type'] === 'report') {
+                $canView = permission_for_user($actorId, 'reports.view') && report_job_visible_to_user($job, $actorId);
+            } elseif ($job && $job['job_type'] === 'question') {
+                $canView = permission_for_user($actorId, 'ai.ask') && (int)$job['user_id'] === $actorId;
+            }
+            if (!$job || !$canView) {
                 http_response_code(404);
                 echo json_encode(['error' => 'Không tìm thấy tác vụ hoặc bạn không có quyền xem.'], JSON_UNESCAPED_UNICODE);
                 exit;
@@ -255,46 +262,95 @@ try {
                 ],
                 [
                     'slug' => 'xuat_nhap_thang',
-                    'title' => 'Báo cáo tổng hợp nhập xuất theo tháng',
-                    'description' => 'Thống kê số lượng chứng từ và tổng số lượng hàng hóa nhập/xuất đã ghi sổ (posted) trong tháng hiện tại theo ngày.',
+                    'title' => 'Báo cáo nhập xuất theo kỳ',
+                    'description' => 'Chi tiết theo ngày, so sánh kỳ liền trước và tổng hợp theo đơn vị.',
                 ],
             ];
+            $filters = report_filters_normalize($_GET);
             if (is_post()) {
+                require_post();
                 verify_csrf();
-                $templateSlug = trim($_POST['template'] ?? 'ton_kho_theo_kho');
-                $allowedSlugs = array_column($templates, 'slug');
-                if (!in_array($templateSlug, $allowedSlugs, true)) {
-                    $errors[] = 'Mẫu báo cáo không hợp lệ.';
-                } else {
-                    $jobId = ai_job_create($actorId, 'report', ['template' => $templateSlug]);
+                try {
+                    $action = trim($_POST['action'] ?? 'generate');
+                    if ($action === 'delete_schedule') {
+                        $scheduleId = filter_var($_POST['schedule_id'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+                        if ($scheduleId === false) throw new InvalidArgumentException('Lịch báo cáo không hợp lệ.');
+                        report_schedule_delete((int)$scheduleId, $actorId);
+                        saved('Đã xóa lịch báo cáo định kỳ.', '/reports');
+                    }
+
+                    if ($action === 'rerun') {
+                        $source = ai_job_find(trim($_POST['source_job_id'] ?? ''), $actorId);
+                        if (!$source || $source['job_type'] !== 'report') throw new InvalidArgumentException('Không tìm thấy báo cáo của bạn để chạy lại.');
+                        $templateSlug = $source['payload']['template'] ?? '';
+                        $filters = report_filters_normalize($source['payload']['filters'] ?? []);
+                        $recipients = array_values(array_filter(array_map('intval', $source['payload']['recipients'] ?? []), static fn($id) => permission_for_user($id, 'reports.view')));
+                    } else {
+                        $templateSlug = trim($_POST['template'] ?? 'ton_kho_theo_kho');
+                        $filters = report_filters_normalize($_POST);
+                        $recipients = report_recipients_normalize($_POST['recipient_ids'] ?? [], $actorId);
+                    }
+                    if (!in_array($templateSlug, array_column($templates, 'slug'), true)) {
+                        throw new InvalidArgumentException('Mẫu báo cáo không hợp lệ.');
+                    }
+
+                    if ($action === 'schedule_create') {
+                        $day = filter_var($_POST['run_day'] ?? '', FILTER_VALIDATE_INT);
+                        if ($day === false) throw new InvalidArgumentException('Ngày chạy định kỳ không hợp lệ.');
+                        report_schedule_create($actorId, $templateSlug, $filters, $recipients, (int)$day);
+                        saved('Đã tạo lịch báo cáo hàng tháng. Hệ thống sẽ chạy vào ngày đã chọn và gửi email nếu SMTP được cấu hình.', '/reports');
+                    }
+
+                    $payload = ['template'=>$templateSlug,'filters'=>$filters,'recipients'=>$recipients];
+                    $jobId = ai_job_create($actorId, 'report', $payload);
                     ai_queue_publish($jobId);
-                    saved('Đã đưa yêu cầu xuất báo cáo vào hàng đợi.', '/reports?job_id=' . urlencode($jobId));
+                    saved($action === 'rerun' ? 'Đã xếp lại báo cáo vào hàng đợi.' : 'Đã đưa yêu cầu xuất báo cáo vào hàng đợi.', '/reports?job_id=' . urlencode($jobId));
+                } catch (InvalidArgumentException $e) {
+                    $errors[] = $e->getMessage();
                 }
             }
             $jobId = trim($_GET['job_id'] ?? '');
-            $currentJob = $jobId !== '' ? ai_job_find($jobId, $actorId) : null;
-            $recentJobs = ai_jobs_for_user($actorId, 'report', 15);
+            $currentJob = null;
+            if ($jobId !== '') {
+                $candidate = ai_job_find($jobId);
+                if ($candidate && report_job_visible_to_user($candidate, $actorId)) $currentJob = $candidate;
+            }
+            $recentJobs = report_jobs_for_user($actorId, 30);
+            $filterOptions = report_filter_options();
+            $reportUsers = report_users_with_access($actorId);
+            $schedules = report_schedules_for_user($actorId);
             view('reports/index', [
                 'title' => 'Báo cáo tự động & Xuất PDF',
                 'templates' => $templates,
                 'currentJob' => $currentJob,
                 'recentJobs' => $recentJobs,
                 'errors' => $errors,
+                'filters' => $filters,
+                'filterOptions' => $filterOptions,
+                'reportUsers' => $reportUsers,
+                'schedules' => $schedules,
+                'retentionDays' => (int)(require __DIR__ . '/../src/config.php')['reports']['retention_days'],
             ]); break;
         case '/reports/download':
             require_permission('reports.view');
             $id = trim($_GET['id'] ?? '');
             $format = strtolower(trim($_GET['format'] ?? 'pdf'));
-            if (!in_array($format, ['pdf', 'md'], true)) {
-                $format = 'pdf';
+            if (!in_array($format, ['pdf', 'md', 'csv'], true)) {
+                http_response_code(400);
+                exit('Định dạng tải báo cáo không hợp lệ.');
             }
-            $job = $id !== '' ? ai_job_find($id, $actorId) : null;
-            if (!$job || $job['status'] !== 'succeeded') {
+            $job = $id !== '' ? ai_job_find($id) : null;
+            if (!$job || $job['job_type'] !== 'report' || !report_job_visible_to_user($job, $actorId) || $job['status'] !== 'succeeded') {
                 http_response_code(404);
                 exit('Báo cáo chưa hoàn thành hoặc không tìm thấy.');
             }
             $config = require __DIR__ . '/../src/config.php';
-            $exportDir = $config['report']['dir'] ?? (dirname(__DIR__, 2) . '/reports/exports');
+            $expiresAt = (new DateTimeImmutable($job['created_at']))->modify('+' . (int)$config['reports']['retention_days'] . ' days');
+            if (new DateTimeImmutable('now') >= $expiresAt) {
+                http_response_code(410);
+                exit('Báo cáo đã hết hạn lưu trữ. Hãy tạo báo cáo mới.');
+            }
+            $exportDir = $config['reports']['dir'] ?? (dirname(__DIR__, 2) . '/reports/exports');
             $filePath = rtrim($exportDir, '/\\') . '/' . basename($job['id']) . '.' . $format;
             if (!file_exists($filePath)) {
                 $localPath = dirname(__DIR__, 2) . '/reports/exports/' . basename($job['id']) . '.' . $format;
@@ -306,8 +362,20 @@ try {
                 }
             }
             if ($format === 'pdf') {
+                $handle = fopen($filePath, 'rb');
+                $signature = $handle ? fread($handle, 5) : false;
+                if ($handle) {
+                    fclose($handle);
+                }
+                if ($signature !== '%PDF-') {
+                    http_response_code(500);
+                    exit('Tệp báo cáo hiện tại không phải PDF hợp lệ. Hãy tạo lại báo cáo sau khi khởi động worker đã cài Dompdf.');
+                }
                 header('Content-Type: application/pdf');
                 header('Content-Disposition: inline; filename="report-' . basename($job['id']) . '.pdf"');
+            } elseif ($format === 'csv') {
+                header('Content-Type: text/csv; charset=utf-8');
+                header('Content-Disposition: attachment; filename="report-' . basename($job['id']) . '.csv"');
             } else {
                 header('Content-Type: text/markdown; charset=utf-8');
                 header('Content-Disposition: attachment; filename="report-' . basename($job['id']) . '.md"');

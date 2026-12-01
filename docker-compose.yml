@@ -8,6 +8,7 @@ services:
       - "8090:80"
     volumes:
       - ./app:/var/www/html
+      - php_vendor:/var/www/html/vendor
       - ./reports:/var/www/reports
     env_file:
       - .env
@@ -84,6 +85,26 @@ services:
     command: php /var/www/html/bin/report_worker.php
     volumes:
       - ./app:/var/www/html
+      - php_vendor:/var/www/html/vendor
+      - ./reports:/var/www/reports
+    env_file:
+      - .env
+    depends_on:
+      - mysql
+      - rabbitmq
+    networks:
+      - admin_product_network
+
+  report-scheduler:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: php_admin_product_report_scheduler
+    restart: always
+    command: php /var/www/html/bin/report_scheduler.php
+    volumes:
+      - ./app:/var/www/html
+      - php_vendor:/var/www/html/vendor
       - ./reports:/var/www/reports
     env_file:
       - .env
@@ -97,6 +118,7 @@ volumes:
   mysql_admin_product_data:
   rabbitmq_data:
   ollama_data:
+  php_vendor:
 
 networks:
   admin_product_network:

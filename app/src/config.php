@@ -39,5 +39,15 @@ return [
     ],
     "reports" => [
         "dir" => env_value("REPORT_DIR", dirname(__DIR__, 2) . "/reports/exports"),
+        "retention_days" => max(1, (int)env_value("REPORT_RETENTION_DAYS", "30")),
+    ],
+    "mail" => [
+        "host" => env_value("SMTP_HOST"),
+        "port" => (int)env_value("SMTP_PORT", "587"),
+        "username" => env_value("SMTP_USERNAME"),
+        "password" => env_value("SMTP_PASSWORD"),
+        "from_email" => env_value("SMTP_FROM_EMAIL"),
+        "from_name" => env_value("SMTP_FROM_NAME", "PHP Admin · Báo cáo kho"),
+        "encryption" => env_value("SMTP_ENCRYPTION", "tls"),
     ],
 ];

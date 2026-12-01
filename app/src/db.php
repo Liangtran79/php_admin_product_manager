@@ -1,7 +1,16 @@
 <?php
 function db(): PDO {
     static $pdo = null;
-    if ($pdo !== null) return $pdo;
+    if ($pdo !== null) {
+        if (PHP_SAPI === 'cli') {
+            try {
+                $pdo->query('SELECT 1');
+            } catch (Throwable $e) {
+                $pdo = null;
+            }
+        }
+        if ($pdo !== null) return $pdo;
+    }
     $config = require __DIR__ . "/config.php";
     $d = $config["db"];
     $dsn = sprintf("mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4", $d["host"], $d["port"], $d["database"]);

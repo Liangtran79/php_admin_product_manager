@@ -76,7 +76,7 @@ Get-Content database/sample_data/ai_inventory_demo.sql -Raw -Encoding utf8 | doc
 
 ### 3.4. Báo cáo tự động & Xuất PDF
 - Hệ thống hỗ trợ các mẫu báo cáo chuẩn (`ton_kho_theo_kho.md`, `xuat_nhap_thang.md`).
-- Worker tự động nhận diện thẻ `<!-- ai-query: ... -->`, gọi RAG để lấy số liệu thực tế, điền vào bảng Markdown rồi sử dụng thư viện **Dompdf** để biên dịch thành file PDF khổ ngang A4 chuyên nghiệp.
+- Worker nhận diện vị trí `<!-- ai-query: ... -->`, chạy truy vấn SQL cố định đã rà soát theo mẫu báo cáo, ánh xạ nhãn cột sang tiếng Việt, rồi dùng **Dompdf** tạo PDF A4 ngang. Báo cáo chuẩn không gọi Ollama để sinh SQL; lỗi truy vấn/render làm job thất bại thay vì hiển thị hoàn thành.
 - Người dùng có thể tải trực tiếp file `.pdf` hoặc `.md` từ giao diện web.
 
 ---

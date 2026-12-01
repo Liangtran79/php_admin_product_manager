@@ -77,6 +77,38 @@ CREATE TABLE schema_migrations (
     version VARCHAR(100) PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
+CREATE TABLE ai_jobs (
+    id CHAR(36) PRIMARY KEY,
+    user_id INT NOT NULL,
+    job_type ENUM('question','report') NOT NULL,
+    status ENUM('queued','running','succeeded','failed') NOT NULL DEFAULT 'queued',
+    payload JSON NOT NULL,
+    result_json JSON DEFAULT NULL,
+    result_markdown MEDIUMTEXT DEFAULT NULL,
+    error_message VARCHAR(500) DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at TIMESTAMP NULL DEFAULT NULL,
+    finished_at TIMESTAMP NULL DEFAULT NULL,
+    INDEX idx_ai_jobs_user_status(user_id,status,created_at),
+    FOREIGN KEY(user_id) REFERENCES admins(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE report_schedules (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    template_slug VARCHAR(80) NOT NULL,
+    cadence ENUM('monthly') NOT NULL DEFAULT 'monthly',
+    run_day TINYINT UNSIGNED NOT NULL,
+    filters JSON NOT NULL,
+    recipients JSON NOT NULL,
+    next_run_at DATETIME NOT NULL,
+    last_run_at DATETIME NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_report_schedules_due(is_active,next_run_at),
+    INDEX idx_report_schedules_user(user_id,created_at),
+    FOREIGN KEY(user_id) REFERENCES admins(id) ON DELETE CASCADE,
+    CONSTRAINT chk_report_schedule_day CHECK(run_day BETWEEN 1 AND 28)
+) ENGINE=InnoDB;
 
 CREATE TABLE units (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -164,6 +196,7 @@ INSERT INTO permissions(code,name) VALUES
 ('documents.view','Xem phiếu nhập xuất'),('receipts.create','Lập / hủy phiếu nhập nháp'),
 ('receipts.post','Ghi sổ phiếu nhập'),('issues.create','Lập / hủy phiếu xuất nháp'),
 ('issues.post','Ghi sổ phiếu xuất'),('documents.print','In phiếu nhập xuất'),
+('ai.ask','Đặt câu hỏi dữ liệu bằng AI'),('reports.view','Xem và tạo báo cáo Markdown/PDF'),
 ('access.manage','Quản lý nhóm và quyền người dùng');
 INSERT INTO roles(code,name) VALUES
 ('ADMIN','Quản trị hệ thống'),('STOCK_CLERK','Nhân viên lập phiếu'),
@@ -182,7 +215,7 @@ WHERE r.code='STOCK_MANAGER' AND p.code IN
  'prices.view','documents.view','receipts.post','issues.post','documents.print');
 INSERT INTO role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
-WHERE r.code='VIEWER' AND p.code IN ('dashboard.view','products.view','categories.view','inventory.view','documents.view');
+WHERE r.code='VIEWER' AND p.code IN ('dashboard.view','products.view','categories.view','inventory.view','documents.view','ai.ask','reports.view');
 INSERT INTO user_roles(user_id,role_id)
 SELECT a.id,r.id FROM admins a CROSS JOIN roles r WHERE r.code='ADMIN';
 
@@ -338,7 +371,7 @@ ALTER TABLE products
     DROP CHECK chk_legacy_quantity_nonnegative,
     DROP CHECK chk_legacy_price_nonnegative,
     DROP COLUMN quantity, DROP COLUMN unit_price;
-INSERT INTO schema_migrations(version) VALUES ('001_inventory_access');
+INSERT INTO schema_migrations(version) VALUES ('001_inventory_access'),('002_ai_reports'),('003_report_features');
 -- END INVENTORY ACCESS MIGRATION
 
 -- CLEAN-INSTALL DEMO USERS ONLY; never part of migration for existing data.

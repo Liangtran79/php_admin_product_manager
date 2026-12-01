@@ -10,7 +10,16 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
 
 function ai_db(): PDO {
     static $pdo = null;
-    if ($pdo !== null) return $pdo;
+    if ($pdo !== null) {
+        if (PHP_SAPI === 'cli') {
+            try {
+                $pdo->query('SELECT 1');
+            } catch (Throwable $e) {
+                $pdo = null;
+            }
+        }
+        if ($pdo !== null) return $pdo;
+    }
     $config = require __DIR__ . '/config.php';
     $d = $config['ai_db'];
     $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', $d['host'], $d['port'], $d['database']);
@@ -122,8 +131,10 @@ function ai_ollama_json(string $prompt, string $systemPrompt): array {
         ],
         'format' => 'json',
         'stream' => false,
+        'keep_alive' => '10m',
         'options' => [
             'temperature' => 0.1,
+            'repeat_penalty' => 1.15,
             'num_predict' => 1024,
         ]
     ];
@@ -164,13 +175,30 @@ function ai_ollama_json(string $prompt, string $systemPrompt): array {
     return $parsed;
 }
 
+function ai_sanitize_hallucinated_status(string $sql): string {
+    $noStatus = '(?:w|wl|u|sb|warehouses|warehouse_locations|units|stock_balances)\.status';
+    $cond = $noStatus . '\s*=\s*(?:\d+|\'[^\']*\'|"[^"]*")';
+    $sql = preg_replace('/\bAND\s+' . $cond . '/i', '', $sql);
+    $sql = preg_replace('/\bWHERE\s+' . $cond . '\s+AND\b/i', 'WHERE', $sql);
+    $sql = preg_replace('/\bWHERE\s+' . $cond . '(?=\s*(?:GROUP|ORDER|HAVING|LIMIT|$))/i', '', $sql);
+    return trim((string)preg_replace('/\s{2,}/', ' ', $sql));
+}
+
 function ai_validate_select(string $sql): string {
-    $sql = trim($sql);
+    $sql = ai_sanitize_hallucinated_status(trim($sql));
     $sql = rtrim($sql, ';');
     
-    // Ngăn chặn ghi chú comment
+    // Ngăn chặn nhiều câu lệnh (multi-statement)
+    if (strpos($sql, ';') !== false) {
+        throw new InvalidArgumentException("Chỉ cho phép một câu lệnh SELECT duy nhất.");
+    }
+
+    // Ngăn chặn ghi chú comment và biến hệ thống/session
     if (preg_match('/(--|#|\/\*|\*\/)/', $sql)) {
         throw new InvalidArgumentException("SQL không được chứa chú thích (comments).");
+    }
+    if (preg_match('/@@|@[a-zA-Z_]/', preg_replace("/'[^']*'/", '', $sql))) {
+        throw new InvalidArgumentException("SQL không được chứa biến session hoặc biến hệ thống.");
     }
     
     // Bắt buộc bắt đầu bằng SELECT
